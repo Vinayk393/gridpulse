@@ -27,6 +27,8 @@ def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, st
         g=group.sort_values("timestamp").reset_index(drop=True)
         if len(g)<min_train_days*24+48: raise ValueError(f"{authority} needs at least {min_train_days*24+48} hourly rows; found {len(g)}.")
         y=g.demand_mw.astype(float).to_numpy(); ts=g.timestamp
+        if not (ts.diff().dropna()==pd.Timedelta(hours=1)).all():
+            raise ValueError("Evaluation requires a contiguous hourly UTC series; resolve missing hours explicitly.")
         local=ts.dt.tz_convert({"CISO":"America/Los_Angeles","ERCO":"America/Chicago","PJM":"America/New_York","NYIS":"America/New_York","MISO":"America/Chicago","SWPP":"America/Chicago"}.get(authority,"UTC"))
         # A target row can only use lag observations at or before its forecast origin.
         hour=local.dt.hour.to_numpy(); dow=local.dt.dayofweek.to_numpy(); month=local.dt.month.to_numpy()
@@ -46,7 +48,7 @@ def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, st
             model.fit(X[valid_train],y[valid_train]);q10.fit(X[valid_train],y[valid_train]);q90.fit(X[valid_train],y[valid_train])
             # Forecast recursively: the t−1 lag for steps 2–24 is a prior
             # prediction, never the held-out actual value.
-            forecast_history=y.copy();preds=[];lo=[];hi=[]
+            forecast_history=y.copy();forecast_history[origin:]=np.nan;preds=[];lo=[];hi=[]
             for h in range(1,25):
                 t=origin+h-1
                 features=np.array([[forecast_history[t-1],y[t-24],y[t-168],y[t-336],
@@ -59,9 +61,11 @@ def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, st
             persist=np.repeat(y[origin-1],24)
             seasonal=y[origin-24:origin].copy()
             for h in range(24):
-                records.append({"authority":authority,"origin":ts.iloc[origin].isoformat(),"horizon":h+1,"hour_local":int(hour[origin+h]),"season":season(int(month[origin+h])),"actual":float(actual[h]),"model":float(preds[h]),"lower":float(lo[h]),"upper":float(hi[h]),"persistence":float(persist[h]),"seasonal_naive":float(seasonal[h])})
+                records.append({"authority":authority,"origin":ts.iloc[origin].isoformat(),"target_time":ts.iloc[origin+h].isoformat(),"last_observed_time":ts.iloc[origin-1].isoformat(),"horizon":h+1,"hour_local":int(hour[origin+h]),"season":season(int(month[origin+h])),"actual":float(actual[h]),"model":float(preds[h]),"lower":float(lo[h]),"upper":float(hi[h]),"persistence":float(persist[h]),"seasonal_naive":float(seasonal[h])})
     if not records: raise ValueError("No walk-forward folds were produced. Increase snapshot length or adjust --min-train-days.")
     result=pd.DataFrame(records)
+    OUT.mkdir(parents=True,exist_ok=True)
+    result.to_json(OUT/"predictions.json",orient="records",indent=2)
     metrics=[]
     for name,col in [("gradient_boosting","model"),("persistence","persistence"),("seasonal_naive_24h","seasonal_naive")]:
         for authority,subset in result.groupby("authority"):

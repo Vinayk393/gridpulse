@@ -15,9 +15,12 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: python3 backend/scripts/export_evaluation.py --check
       - run: pnpm lint
       - run: pnpm --dir frontend exec tsc --noEmit
       - run: pnpm --dir frontend build
+      - run: pnpm --dir frontend exec playwright install --with-deps chromium
+      - run: pnpm --dir frontend exec playwright test
   api:
     runs-on: ubuntu-latest
     steps:
@@ -27,3 +30,5 @@ jobs:
           python-version: "3.12"
       - run: pip install -r backend/requirements.txt
       - run: python -m compileall -q backend/app backend/scripts
+
+      - run: python backend/scripts/export_evaluation.py --check

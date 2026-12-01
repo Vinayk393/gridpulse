@@ -20,3 +20,9 @@ data/processed/*
 *.tsbuildinfo
 !.keep
 .DS_Store
+
+/work/
+
+/test-results/
+/frontend/test-results/
+/frontend/playwright-report/
