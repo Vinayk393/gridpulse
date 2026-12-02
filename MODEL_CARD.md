@@ -6,7 +6,7 @@
 
 ## Data
 
-The ingestion script requests hourly demand (type D) from the EIA-930 API v2 region data endpoint. It retains authority, EIA local period, demand MW, retrieval time, and normalized UTC timestamp. EIA values may arrive late or be revised. Snapshots retain the source request window and merge idempotently by authority and UTC timestamp.
+The ingestion script requests hourly demand (type D) from the EIA-930 API v2 region data endpoint. It retains authority, EIA UTC period and derived local display time, demand MW, retrieval time, and normalized UTC timestamp. EIA values may arrive late or be revised. Snapshots retain the source request window and merge idempotently by authority and UTC timestamp.
 
 The workspace demo signal is an illustrative fixture. It is not copied from, fitted to, or representative of EIA data. It is excluded from model evaluation.
 
@@ -21,17 +21,17 @@ The workspace demo signal is an illustrative fixture. It is not copied from, fit
 
 The command python -m app.evaluate --input data/raw/authority.parquet performs expanding walk-forward evaluation on a chronological test tail. Forecast origins advance in 24-hour blocks, with a 24-step horizon. Each fold trains only on timestamps before its origin. It reports MAE in MW, WAPE in percent, empirical coverage of the nominal 80% interval, and slices by authority, local hour, season, and horizon.
 
-## Measured result: CISO, 2025-01-01–2025-03-31
+## Current measured result: UTC-corrected CISO snapshot
 
-The EIA-930 snapshot contains 2,159 UTC-hour observations (one nonexistent spring-forward local hour was dropped). The documented evaluator produced 15 daily 24-hour forecast origins, or 360 held-out predictions for each method, with a 60-day minimum training window.
+Source: [successful ingestion and evaluation](https://github.com/Vinayk393/gridpulse/actions/runs/46844399832), commit `6d31aed`. The snapshot contains 2,169 UTC hours from 2026-09-03 00:00 through 2026-12-02 08:00, with no gaps or duplicates. Evaluation produced 15 daily origins and 360 predictions per method.
 
-| Method | MAE | WAPE | Nominal 80% interval coverage |
+| Method | MAE (MW) | WAPE | Observed interval coverage |
 | --- | ---: | ---: | ---: |
-| Gradient boosting | 1,315.6 MW | 6.00% | 48.3% |
-| Persistence | 2,159.2 MW | 9.85% | — |
-| Seasonal naive (24h) | 1,312.1 MW | 5.99% | — |
+| Gradient boosting | 1,122.0 | 4.45% | 72.5% (80% nominal) |
+| Persistence | 2,667.5 | 10.58% | — |
+| Seasonal naive (24h) | 1,194.0 | 4.73% | — |
 
-Gradient boosting beat persistence but was marginally worse than seasonal naive by 3.5 MW MAE. Its nominal 80% interval covered 48.3% of held-out observations, which indicates substantial undercoverage. Treat these as a single historical-window result; they do not establish generalization to other periods or authorities.
+Gradient boosting performed best on these targets. Coverage remains below nominal. This different historical window supersedes the legacy Jan–Mar 2025 benchmark, which used incorrect UTC/local-time normalization. The old results are not the current reported experiment. No claim of general superiority across authorities or seasons is supported.
 
 ## Known limitations
 

@@ -4,30 +4,38 @@ A reproducible electricity-demand forecasting portfolio project using EIA-930 ho
 
 [Public demo](https://gridpulse-psi-three.vercel.app/) · [Source](https://github.com/Vinayk393/gridpulse)
 
-The upgraded saved-evaluation interface is awaiting preview review; the existing production deployment may still show illustrative fixtures. The new interface loads the committed public bundle without any API or credentials.
+The production interface serves a saved evaluation exported from the successful UTC-corrected [ingestion run](https://github.com/Vinayk393/gridpulse/actions/runs/46844399832). It loads without any API or credentials.
 
-![Saved evaluation dashboard](outputs/gridpulse-1440.jpg)
+![Saved evaluation dashboard](outputs/gridpulse-1440.png)
 
 ## Measured results
 
-CISO, January–March 2025: 2,159 observations; 15 expanding walk-forward origins; 360 predictions per method. Targets are non-overlapping 24-hour blocks in March. “Origin” means the first target hour; the last available observation is one hour earlier.
+CISO: **2,169 hourly observations**, September 3, 2026 00:00 UTC through December 2, 2026 08:00 UTC. Zero missing or duplicate UTC hours. The expanding walk-forward backtest uses **15 origins and 360 predictions per method**, with non-overlapping 24-hour target windows from 2026-11-16T18:00:00+00:00 through 2026-12-01T17:00:00+00:00.
 
 | Method | MAE (MW) | WAPE | Observed coverage |
 | --- | ---: | ---: | ---: |
-| Gradient boosting | 1,315.6 | 6.00% | 48.3% (80% nominal) |
-| Persistence | 2,159.2 | 9.85% | — |
-| Seasonal naive (24h) | 1,312.1 | 5.99% | — |
+| Gradient boosting | 1,122.0 | 4.45% | 72.5% (80% nominal) |
+| Persistence | 2,667.5 | 10.58% | — |
+| Seasonal naive (24h) | 1,194.0 | 4.73% | — |
 
-Seasonal naive wins this experiment. Gradient boosting improves MAE about 39% over persistence, but narrowly trails seasonal naive and substantially undercovers observations. One authority and one window do not establish general performance. Weather, outages and interchange are omitted. This is an educational prototype, unsuitable for grid operations.
+Gradient boosting improves MAE **57.9% over persistence** and **6.0% over seasonal naive** in this experiment. Interval coverage remains 7.5 percentage points below its 80% nominal target. Results from one authority and one window do not establish general performance. Weather, outages and interchange are omitted. This is an educational prototype, unsuitable for grid operations.
+
+This UTC-corrected bundle supersedes the legacy Jan–Mar 2025 export. The legacy ingestion incorrectly localized UTC API periods; its results should not be used as the current benchmark or compared directly with this different window.
 
 ## Reproduce the public bundle
 
-Starting with the local snapshot, from the repository root:
+Download `gridpulse-eia-snapshot` from the linked workflow and extract it under `work/latest-eia/`. To export the existing measured predictions, without retraining:
+
+```sh
+python3 backend/scripts/export_evaluation.py --data-dir work/latest-eia --evaluation-commit 6d31aed8867a5d7fadfd4c6475062f76a7742695 --workflow-run https://github.com/Vinayk393/gridpulse/actions/runs/46844399832
+```
+
+To independently rerun evaluation on that snapshot (use the pinned backend requirements to reproduce training):
 
 ```sh
 python3 -m pip install -r backend/requirements.txt
-(cd backend && python3 -m app.evaluate --input data/raw/ciso.parquet --min-train-days 60 --test-fraction 0.25 --step-hours 24)
-python3 backend/scripts/export_evaluation.py
+(cd backend && python3 -m app.evaluate --input ../work/latest-eia/raw/ciso.parquet --min-train-days 60 --test-fraction 0.25 --step-hours 24 --output-dir ../work/latest-eia/processed)
+python3 backend/scripts/export_evaluation.py --data-dir work/latest-eia
 python3 backend/scripts/export_evaluation.py --check
 pnpm install --frozen-lockfile
 pnpm --dir frontend build
@@ -47,7 +55,7 @@ test -f .env || cp .env.example .env
 # Set EIA_API_KEY locally; never commit .env.
 docker compose up --build
 # Ingest the source window when reproducing from scratch:
-docker compose exec api python scripts/ingest_eia.py --authority CISO --start 2025-01-01 --end 2025-03-31
+docker compose exec api python scripts/ingest_eia.py --authority CISO --start 2026-09-03T00 --end 2026-12-02T08
 ```
 
 Frontend: port 3000; FastAPI: port 8001 (`/docs`); local MLflow: port 5001. See `.env.example` for the database and API configuration. EIA credentials are needed only for ingestion. FastAPI endpoints expose authorities, history, forecasts, backtest metrics/slices and ingestion health.
@@ -65,7 +73,7 @@ pnpm --dir frontend exec playwright test
 
 Browser checks cover 390, 768 and 1440px, origin selection, accessible tabular forecasts, no page overflow and saved evaluation rendering with external requests blocked. CI runs those checks with the API absent. The JSON validator recomputes metrics, checks observed/baseline values against saved history and checks timestamp/lag availability.
 
-The production site is unchanged pending review. Start a local production preview with `pnpm --dir frontend exec next start -p 3010`. Deploy `frontend/` to a Vercel preview environment; no API URL or secret is required for saved results. Do not promote until the preview and checks have been reviewed.
+The production site serves the reviewed saved bundle. Start a local production preview with `pnpm --dir frontend exec next start -p 3010`. Deploy `frontend/` to a Vercel preview environment; no API URL or secret is required for saved results. Do not promote until the preview and checks have been reviewed.
 
 For live backend deployment, `render.yaml` retains the separate API service. Hosted ingestion still requires database configuration and a provider account. The public saved evaluation does not depend on these services.
 

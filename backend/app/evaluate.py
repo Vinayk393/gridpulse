@@ -13,7 +13,8 @@ ROOT=Path(__file__).resolve().parents[1]; OUT=ROOT/"data"/"processed"
 def season(month:int)->str:
     return {12:"winter",1:"winter",2:"winter",3:"spring",4:"spring",5:"spring",6:"summer",7:"summer",8:"summer",9:"fall",10:"fall",11:"fall"}[month]
 
-def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, step_hours:int=24)->dict:
+def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, step_hours:int=24, output_dir:Path|None=None)->dict:
+    output_dir = output_dir or OUT
     frame=pd.read_parquet(input_path)
     required={"timestamp","demand_mw","authority"}
     if not required.issubset(frame.columns): raise ValueError(f"Input must contain {sorted(required)}")
@@ -64,8 +65,8 @@ def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, st
                 records.append({"authority":authority,"origin":ts.iloc[origin].isoformat(),"target_time":ts.iloc[origin+h].isoformat(),"last_observed_time":ts.iloc[origin-1].isoformat(),"horizon":h+1,"hour_local":int(hour[origin+h]),"season":season(int(month[origin+h])),"actual":float(actual[h]),"model":float(preds[h]),"lower":float(lo[h]),"upper":float(hi[h]),"persistence":float(persist[h]),"seasonal_naive":float(seasonal[h])})
     if not records: raise ValueError("No walk-forward folds were produced. Increase snapshot length or adjust --min-train-days.")
     result=pd.DataFrame(records)
-    OUT.mkdir(parents=True,exist_ok=True)
-    result.to_json(OUT/"predictions.json",orient="records",indent=2)
+    output_dir.mkdir(parents=True,exist_ok=True)
+    result.to_json(output_dir/"predictions.json",orient="records",indent=2)
     metrics=[]
     for name,col in [("gradient_boosting","model"),("persistence","persistence"),("seasonal_naive_24h","seasonal_naive")]:
         for authority,subset in result.groupby("authority"):
@@ -81,11 +82,11 @@ def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, st
             e=np.abs(subset.actual-subset.model)
             slices[key].append({**dict(zip(group_cols,[x.item() if hasattr(x,"item") else x for x in labels])),"mae_mw":float(e.mean()),"wape_percent":float(e.sum()/subset.actual.abs().sum()*100),"coverage_percent":float(((subset.actual>=subset.lower)&(subset.actual<=subset.upper)).mean()*100),"n_predictions":int(len(subset))})
     payload={"source":"eia-930-snapshot","generated_at":datetime.now(UTC).isoformat(),"input":str(input_path),"split":{"strategy":"expanding walk-forward","test_fraction":test_fraction,"minimum_train_days":min_train_days,"fold_step_hours":step_hours,"horizon_hours":24},"metrics":metrics,"slices":slices}
-    OUT.mkdir(parents=True,exist_ok=True)
-    (OUT/"backtest-metrics.json").write_text(json.dumps(payload,indent=2));(OUT/"backtest-slices.json").write_text(json.dumps({"source":"eia-930-snapshot","slices":slices},indent=2))
+    output_dir.mkdir(parents=True,exist_ok=True)
+    (output_dir/"backtest-metrics.json").write_text(json.dumps(payload,indent=2));(output_dir/"backtest-slices.json").write_text(json.dumps({"source":"eia-930-snapshot","slices":slices},indent=2))
     for authority, subset in result.groupby("authority"):
         residuals=pd.DataFrame({"absolute_error_mw":np.abs(subset.actual-subset.model)})
-        residual_path=OUT/f"{str(authority).lower()}-residuals.parquet"
+        residual_path=output_dir/f"{str(authority).lower()}-residuals.parquet"
         tmp=residual_path.with_suffix(".parquet.tmp");residuals.to_parquet(tmp,index=False);tmp.replace(residual_path)
     try:
         from .store import engine, save_evaluation
@@ -107,7 +108,7 @@ def evaluate(input_path:Path, min_train_days:int=60, test_fraction:float=.25, st
     return payload
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("--input",type=Path,required=True);parser.add_argument("--min-train-days",type=int,default=60);parser.add_argument("--test-fraction",type=float,default=.25);parser.add_argument("--step-hours",type=int,default=24)
-    args=parser.parse_args();payload=evaluate(args.input,args.min_train_days,args.test_fraction,args.step_hours)
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("--input",type=Path,required=True);parser.add_argument("--min-train-days",type=int,default=60);parser.add_argument("--test-fraction",type=float,default=.25);parser.add_argument("--step-hours",type=int,default=24);parser.add_argument("--output-dir",type=Path)
+    args=parser.parse_args();payload=evaluate(args.input,args.min_train_days,args.test_fraction,args.step_hours,args.output_dir)
     print(json.dumps(payload["metrics"],indent=2))
 if __name__=="__main__":main()
