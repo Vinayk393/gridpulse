@@ -44,8 +44,9 @@ jobs:
         run: python scripts/ingest_eia.py --authority "$AUTHORITY" --start "$(date -u -d '90 days ago' +'%Y-%m-%dT00')" --end "$(date -u +'%Y-%m-%dT%H')"
       - name: Evaluate the updated snapshot
         working-directory: backend
-        run: python -m app.evaluate --input "data/raw/${AUTHORITY,,}.parquet" --min-train-days 60
+        run: python scripts/evaluate_snapshot.py --input "data/raw/${AUTHORITY,,}.parquet"
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: gridpulse-eia-snapshot
           path: backend/data

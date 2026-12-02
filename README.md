@@ -72,3 +72,5 @@ For live backend deployment, `render.yaml` retains the separate API service. Hos
 ## Optional scheduled ingestion
 
 The public dashboard uses the committed saved evaluation; it does not require scheduled ingestion. Local `.env` is never uploaded to GitHub. To enable hosted ingestion, add `EIA_API_KEY` as a repository Actions secret. `DATABASE_URL` is optional; without it ingestion saves Parquet artifacts only. Until the key is configured, scheduled runs report the missing configuration and skip ingestion; manual runs fail with setup instructions. Configured ingestion and evaluation failures remain failures. Scheduled results do not automatically replace the reviewed public bundle.
+
+Scheduled snapshots include row counts, UTC date bounds and missing/duplicate-hour counts. Evaluation is explicitly skipped for incomplete hourly coverage or insufficient history; it is never silently interpolated. Snapshot artifacts are retained even if a subsequent step fails.
