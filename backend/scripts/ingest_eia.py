@@ -56,25 +56,26 @@ def ingest(authority: str, start: str, end: str, key: str) -> Path:
             offset+=len(page)
     if not rows: raise ValueError("EIA returned no demand observations for this authority and range.")
     frame=pd.DataFrame(rows)
-    frame["timestamp"]=local_period_to_utc(frame["period_local"].tolist(),ZONES[authority])
-    nonexistent=frame.timestamp.isna()
-    if nonexistent.any():
-        LOG.warning("Dropped %d nonexistent local clock hours during spring DST transition",int(nonexistent.sum()))
-        frame=frame.loc[~nonexistent].copy()
-    frame["timestamp"]=pd.to_datetime(frame.timestamp,utc=True)
+    # EIA metadata: frequency=hourly is UTC; local-hourly is a separate API mode.
+    frame["timestamp"] = pd.to_datetime(frame["period_local"], utc=True, errors="raise")
+    frame["period_local"] = frame.timestamp.dt.tz_convert(ZONES[authority]).dt.strftime("%Y-%m-%dT%H:%M:%S%z")
+    frame["timestamp_basis"] = "EIA-hourly-UTC-v2"
     if frame.timestamp.duplicated().any(): raise ValueError("Duplicate UTC timestamps after daylight-saving normalization.")
     if frame.demand_mw.isna().any() or not frame.demand_mw.map(lambda n: pd.notna(n) and n < 1_000_000).all(): raise ValueError("Demand schema validation failed.")
     OUT.mkdir(parents=True,exist_ok=True); raw=OUT/"raw"; raw.mkdir(parents=True,exist_ok=True)
     path=raw/f"{authority.lower()}.parquet"
     if path.exists():
-        old=pd.read_parquet(path); combined=pd.concat([old,frame],ignore_index=True)
+        old=pd.read_parquet(path)
+        if "timestamp_basis" not in old.columns:
+            raise ValueError("Legacy snapshot uses ambiguous timestamps. Archive the snapshot and reingest before merging UTC-v2 data.")
+        combined=pd.concat([old,frame],ignore_index=True)
     else: combined=frame
     combined["timestamp"]=pd.to_datetime(combined.timestamp,utc=True)
     combined=combined.drop_duplicates(["authority","timestamp"],keep="last").sort_values("timestamp").reset_index(drop=True)
     tmp=path.with_suffix(".parquet.tmp")
     combined.to_parquet(tmp,index=False); tmp.replace(path)
     processed=OUT/"processed"; processed.mkdir(parents=True,exist_ok=True)
-    metadata={"status":"success","last_success":datetime.now(UTC).isoformat(),"authority":authority,"rows_received":len(frame),"snapshot_rows":len(combined),"requested_start":start,"requested_end":end,"source":"EIA-930 API v2","snapshot":str(path.relative_to(OUT))}
+    metadata={"status":"success","last_success":datetime.now(UTC).isoformat(),"authority":authority,"rows_received":len(frame),"snapshot_rows":len(combined),"start_utc":combined.timestamp.min().isoformat(),"end_utc":combined.timestamp.max().isoformat(),"timestamp_basis":"EIA-hourly-UTC-v2","requested_start":start,"requested_end":end,"source":"EIA-930 API v2","snapshot":str(path.relative_to(OUT))}
     if os.getenv("DATABASE_URL"):
         from app.store import engine, upsert, save_ingestion
         db=engine()
