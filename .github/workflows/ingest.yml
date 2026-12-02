@@ -11,11 +11,28 @@ on:
 permissions:
   contents: read
 jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.config.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check optional ingestion configuration
+        id: config
+        env:
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+        run: python backend/scripts/check_ingestion_config.py
   ingest:
+    needs: configuration
+    if: needs.configuration.outputs.ready == 'true'
     runs-on: ubuntu-latest
     env:
       EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      AUTHORITY: ${{ inputs.authority || 'CISO' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,11 +41,10 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - name: Fetch the latest 90 days
         working-directory: backend
-        run: python scripts/ingest_eia.py --authority "${{ inputs.authority || 'CISO' }}" --start "$(date -u -d '90 days ago' +'%Y-%m-%dT00')" --end "$(date -u +'%Y-%m-%dT%H')"
+        run: python scripts/ingest_eia.py --authority "$AUTHORITY" --start "$(date -u -d '90 days ago' +'%Y-%m-%dT00')" --end "$(date -u +'%Y-%m-%dT%H')"
       - name: Evaluate the updated snapshot
         working-directory: backend
-        run: python -m app.evaluate --input "data/raw/${{ inputs.authority || 'CISO' }}.parquet" --min-train-days 60
-        continue-on-error: true
+        run: python -m app.evaluate --input "data/raw/${AUTHORITY,,}.parquet" --min-train-days 60
       - uses: actions/upload-artifact@v4
         with:
           name: gridpulse-eia-snapshot

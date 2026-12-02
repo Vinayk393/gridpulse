@@ -30,5 +30,6 @@ jobs:
           python-version: "3.12"
       - run: pip install -r backend/requirements.txt
       - run: python -m compileall -q backend/app backend/scripts
+      - run: python -m unittest discover -s backend/tests -v
 
       - run: python backend/scripts/export_evaluation.py --check

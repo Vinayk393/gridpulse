@@ -68,3 +68,7 @@ Browser checks cover 390, 768 and 1440px, origin selection, accessible tabular f
 The production site is unchanged pending review. Start a local production preview with `pnpm --dir frontend exec next start -p 3010`. Deploy `frontend/` to a Vercel preview environment; no API URL or secret is required for saved results. Do not promote until the preview and checks have been reviewed.
 
 For live backend deployment, `render.yaml` retains the separate API service. Hosted ingestion still requires database configuration and a provider account. The public saved evaluation does not depend on these services.
+
+## Optional scheduled ingestion
+
+The public dashboard uses the committed saved evaluation; it does not require scheduled ingestion. Local `.env` is never uploaded to GitHub. To enable hosted ingestion, add `EIA_API_KEY` as a repository Actions secret. `DATABASE_URL` is optional; without it ingestion saves Parquet artifacts only. Until the key is configured, scheduled runs report the missing configuration and skip ingestion; manual runs fail with setup instructions. Configured ingestion and evaluation failures remain failures. Scheduled results do not automatically replace the reviewed public bundle.
